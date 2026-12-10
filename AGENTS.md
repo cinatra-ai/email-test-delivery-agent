@@ -1,25 +1,21 @@
 # email-test-delivery-agent — AGENTS.md
 
-Agent-specific guidance for `@cinatra-ai/email-test-delivery-agent`. This agent has no LLM prompt node; the stage below is implemented declaratively in `cinatra/oas.json`. It carried a bundled SKILL.md until cinatra#2090 — agent extensions no longer ship skill bundles, so the documentation lives here.
+Agent-specific guidance for `@cinatra-ai/email-test-delivery-agent`. The flow is declared in `cinatra/oas.json`; the repository holds no program code.
 
-## Test-delivery stage
+## The flow
 
-This section documents the test-delivery stage of an email outreach workflow. This stage sends a *test preview only* — not the real campaign batch. The actual test send is invoked via the `email_outreach_send_test_start` MCP primitive (in `packages/trigger-email-send`), called from the HITL renderer's server action — not by the LLM.
+The test send takes the same road as the campaign send of `@cinatra-ai/email-delivery-agent`:
 
-It exists for documentation only — the stage has no LLM prompt. The runtime call path is:
+- `emails_wrap` / `emails_check` / `emails_branch`: check the sending mailbox and the reviewed emails handed in (1 to 50, each with an email body, a revision and a subject, no body twice).
+- `read_bodies`: the host's batch `artifact_content_read` of each revision as `@cinatra-ai/email:body`; `bodies_check` refuses an entry that was not read whole at the handed-in revision.
+- `address_gate`: the one step the person meets, a plain required text field (`userResponse`, `x-required`).
+- `address_check`: refuses a blank answer or one that is not one email address, and builds the card's values: `recipients` (artifact id, test address, subject prefixed with "[Test] ") and `emailBodies` (artifact id and revision), in the order handed in.
+- `send`: the one top-level publishing step (`publishes: true`). The application holds the run in front of it on its publish card (From, Test emails, Emails). The model calls `email_send` with the two ids of each email; the host fills address, subject, sender and text from the released card.
+- `read_items_used`: `run_decision_items_used` for `send`; `test_summary` states the counts.
+- Every refusal goes through `run_refuse` with a plain sentence, before the publish card.
 
-  HITL renderer (form + Send button) → server action → `email_outreach_send_test_start` MCP primitive
+No step names a screen of its own, and the flow has no loop: a second test is a new run.
 
-The flow node itself is purely a re-entrant HITL gate: the user can configure a recipient, click Send (which fires the MCP without advancing the flow), inspect the inline result banner, optionally re-send, and finally click Continue to advance.
+## Tests
 
-## Inputs
-
-- `campaignId` — required, UUID of the campaign whose drafts to preview
-- `recipientEmail` — collected by the renderer form (not a flow input)
-- `selectionMode` — collected by the renderer form: `random_initial` | `specific_initial` | `all_initial`
-- `specificInitialDraftIds` — optional, required when `selectionMode === "specific_initial"`
-- `specificFollowUpDraftIds` — optional
-
-## MCP primitive
-
-- `email_outreach_send_test_start` — canonical test-send pathway, lives in `packages/trigger-email-send`. Called by the renderer server action; not invoked by an LLM tool call.
+`npm test` runs the flow's own templates and `jq` programs (the `jq` command line tool must be on the path) and reads its graph.
