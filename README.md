@@ -1,24 +1,21 @@
 # Email Test Delivery Agent
 
-Send a test preview of an outreach campaign to a single address before the real launch. Pick which drafts to include — one initial, a chosen handful, or every initial draft — fire the test, inspect the result inline, and re-send as many times as you need before advancing to the live campaign.
+Send a test of reviewed outreach emails to one address before the real launch. The run is handed the reviewed email bodies and the sending mailbox, asks for one test address, and sends every handed-in email there once, after you allow the send on the publish card.
 
-Install from the Cinatra marketplace. The agent requires one runtime dependency — `email-delivery-agent` (`^0.1.0`) — which the marketplace installer resolves automatically.
+Install from the Cinatra marketplace. The agent depends on `@cinatra-ai/email-connector` for the send and `@cinatra-ai/email-artifacts` for the email body type it reads.
 
-The agent surfaces a human-in-the-loop gate inside the campaign workflow. A user opens the gate, enters a recipient address, and picks a draft selection mode: `random_initial` (one randomly chosen initial draft), `specific_initial` (a named list of draft UUIDs), or `all_initial` (every initial draft). Clicking Send fires the `email_outreach_send_test_start` MCP primitive through the renderer's server action — not via an LLM tool call — and the result appears inline. The user can re-send any number of times without affecting real recipients, then click Continue to emit the `testResult` output and advance the workflow.
+Inputs: `senderEmail`, the mailbox the test emails are sent from, and `reviewedEmails`, at most 50 items of `{ artifactId, representationRevisionId, subject }`: an email body, the revision a person approved, and the email's subject. Outputs: `sendItems` and `decisionUsedWhole`, which say which test emails were handed to the mail connector.
 
-Configuration: a Gmail OAuth connection must be active for the workspace; no secrets or environment variables are needed. Flow input: `campaignId` (UUID, injected by the orchestrator). Flow output: `testResult` (JSON-encoded `{ userResponse, lastSendResult }`).
-
-Troubleshooting: if no test email arrives, confirm the Gmail connection and `email-delivery-agent` version, then check the inline result banner for the error in `lastSendResult`. If `specificInitialDraftIds` is ignored, ensure `selectionMode` is `specific_initial`. If the flow does not advance, use Continue to submit — closing the panel without submitting returns to the same gate.
+Every handed-in email is sent; there is no pick of single drafts, so hand in only the emails to test. One run makes one test send; a second test is a new run. An email handed to the mail connector is not confirmed as delivered.
 
 ## Works with
 
-- Gmail
+- Gmail and the other mailboxes of the email connector
 
 ## Capabilities
 
-- Send a test preview of a campaign to a single chosen address before any real recipients receive it
-- Choose to preview one random initial draft, a specific selection of draft UUIDs, or every initial draft
-- Route the test through the same send pipeline and renderer as the live campaign for an accurate preview
-- Inspect the test-send result inline via the `lastSendResult` payload before deciding whether to advance
-- Re-send the test as many times as needed without affecting real recipients or consuming campaign quota
-- Validate the flow spec locally with `node extension-kind-gate.mjs --package-root .` before publishing
+- Check the handed-in emails and read each reviewed body at its approved revision; a run with nothing to send, more than 50 emails, an email without a subject, or a body that cannot be read ends with a plain sentence before anything is asked
+- Ask for one test address in a plain field
+- Show the publish card before anything is sent: From, one line per test email with the test address and the subject it is sent with ("[Test] " and its subject), and the emails themselves
+- Send each email once through the email connector, with the address, the subject and the text taken from the card you released
+- End with plain sentences on how many test emails were handed to the mail connector

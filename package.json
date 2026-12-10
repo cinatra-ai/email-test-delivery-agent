@@ -1,8 +1,8 @@
 {
   "name": "@cinatra-ai/email-test-delivery-agent",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "license": "Apache-2.0",
-  "description": "Sends a test preview of an email-outreach campaign to a designated recipient before the real launch.",
+  "description": "Sends a test of reviewed emails to one address a person types, after the person allows the send on the publish card.",
   "type": "module",
   "files": [
     "cinatra"
@@ -13,20 +13,36 @@
     "displayName": "Email Test Delivery Agent",
     "dependencies": [
       {
-        "packageName": "@cinatra-ai/email-delivery-agent",
+        "packageName": "@cinatra-ai/email-connector",
+        "edgeType": "runtime",
+        "versionConstraint": {
+          "kind": "semver-range",
+          "range": "^0.1.4"
+        },
+        "requirement": "required",
+        "kind": "connector"
+      },
+      {
+        "packageName": "@cinatra-ai/email-artifacts",
         "edgeType": "runtime",
         "versionConstraint": {
           "kind": "semver-range",
           "range": "^0.1.0"
         },
         "requirement": "required",
-        "kind": "agent"
+        "kind": "artifact"
       }
     ],
-    "agentDependencies": {
-      "@cinatra-ai/email-delivery-agent": "^0.1.0"
-    },
-    "consumes": [],
+    "consumes": [
+      {
+        "primitive": "email_send",
+        "requirement": "required"
+      },
+      {
+        "primitive": "run_decision_items_used",
+        "requirement": "required"
+      }
+    ],
     "packageType": "agent",
     "manifestVersion": 1,
     "sourceTemplateId": "email-test-delivery-flow",

@@ -1,14 +1,14 @@
 // Lifecycle D W8 — the email test-delivery agent's own steps (cinatra#3096
 // items 9 and 19).
 //
-// (9) The test screen is the one place this run stops for the person. The
-// manifest and the flow say so together: the screen is the flow's declared
-// pause and its re-entrant gate, the node carries the approval flag, and the
-// manifest claims the gate its flow has.
+// (9) The test address step is the one place the flow itself stops for the
+// person (the publish card in front of the send is the application's own
+// stop). The manifest and the flow say so together: the step is the flow's one
+// declared pause, it carries the approval flag, and the manifest claims the
+// gate its flow has.
 //
-// (19) A run that ends — the person pressed Continue, or the run reached its
-// limit of test sends — closes with a plain sentence about the last test email,
-// never with the raw answer the form produced.
+// (19) A run closes with plain sentences on how many test emails were handed
+// to the mail connector, never with a raw answer.
 //
 // The last two arms re-state the runtime loader's two mount rules over this
 // flow, as cinatra-ai/email-outreach-agent holds them in its own suite: (A)
@@ -46,12 +46,13 @@ const outsideComment = (message) => String(message ?? "").replace(/\{#[\s\S]*?#\
 // (9) the test-delivery gate declared as the pause it is
 // ---------------------------------------------------------------------------
 
-test("(9) the test screen is declared as the one pause it is", () => {
+test("(9) the test address step is declared as the one pause it is", () => {
   const pauses = nodesOfType("InputMessageNode");
   assert.equal(pauses.length, 1, "the run does not stop exactly once");
   const [gate] = pauses;
-  assert.deepEqual(oas.metadata.cinatra.hitlScreens, [gate.metadata.cinatra.renderer]);
-  assert.equal(oas.metadata.cinatra.reentrantGate, gate.id);
+  assert.equal(gate.id, "address_gate");
+  assert.equal(oas.metadata.cinatra.hitlScreens, undefined, "the flow names a screen of its own");
+  assert.equal(oas.metadata.cinatra.reentrantGate, undefined, "the flow declares a re-entrant gate");
   assert.equal(gate.metadata.cinatra.requiresApproval, true, `the "${gate.id}" pause is not declared as a pause`);
 });
 
@@ -63,47 +64,47 @@ test("(9) the manifest claims the gate its flow has", () => {
 // (19) a plain-language ending on an empty, failed or capped test run
 // ---------------------------------------------------------------------------
 
-test("(19) the run ends in plain language, never in the envelope", () => {
+test("(19) the run ends in plain language, after the read of what was handed over", () => {
   const summary = refs.test_summary;
   assert.ok(summary, "the run has no closing statement");
   assert.equal(summary.component_type, "OutputMessageNode");
   assert.ok(oas.nodes.some((n) => n.$component_ref === "test_summary"), "the closing statement is not a step of the flow");
-  assert.ok(hasEdge("branch_on_action", "test_summary", "default"), "the run's end does not pass the closing statement");
+  assert.ok(hasEdge("send", "read_items_used"), "the send is not followed by the read of what was handed over");
+  assert.ok(hasEdge("read_items_used", "test_summary"), "the closing statement does not follow that read");
   assert.ok(hasEdge("test_summary", "end"), "the closing statement does not lead to the end");
-  assert.ok(!hasEdge("branch_on_action", "end"), "the run still jumps straight to its end");
-  assert.deepEqual(
-    refs.end.outputs.map((o) => o.title),
-    ["testResult"],
-    "the end node no longer carries the run's last result",
-  );
+  assert.ok(!hasEdge("send", "end"), "the run jumps straight from the send to its end");
+  assert.deepEqual(refs.end.outputs.map((o) => o.title), ["sendItems", "decisionUsedWhole"]);
+  assert.equal(countDataEdges("read_items_used.items", "end.sendItems"), 1);
+  assert.equal(countDataEdges("read_items_used.decisionUsedWhole", "end.decisionUsedWhole"), 1);
 });
 
-test("(19) an empty, failed or capped test run ends in plain language", () => {
+test("(19) a run with none, one or several test emails handed over ends in plain language", () => {
   const summary = refs.test_summary;
-  assert.ok(summary, "the run has no closing statement");
   const message = String(summary.message ?? "");
-  assert.equal(
-    message,
-    "{# pyagentspec-input-hint (do not remove): {{ lastSendResult }} {{ action }} #}" +
-      "{% if action == 'halt' %}The test run stopped because it reached its limit of test sends. {% endif %}" +
-      "{% if not lastSendResult %}No test email was sent in this run." +
-      "{% elif lastSendResult.ok %}{{ lastSendResult.message }}" +
-      "{% else %}The last test email could not be sent: {{ lastSendResult.message }}{% endif %}",
-    "the closing sentence does not branch on a capped, empty, sent or failed run as written",
-  );
-  assert.match(message, /no test email was sent/i, "an empty run has no plain-language ending");
-  assert.match(message, /could not be sent/i, "a failed send has no plain-language ending");
-  assert.match(message, /limit of test sends/i, "a capped run has no plain-language ending");
+  assert.match(message, /No test email was handed to the mail connector\./);
+  assert.match(message, /1 test email was handed to the mail connector\./);
+  assert.match(message, /test emails were handed to the mail connector\./);
+  assert.match(message, /test email was not sent\./);
+  assert.match(message, /not confirmed as delivered/);
   const rendered = outsideComment(message);
-  assert.match(rendered, /\blastSendResult\b/, "the sentence never reads the last send result");
-  assert.match(rendered, /\baction\b/, "the sentence never reads why the run ended");
+  assert.match(rendered, /\bitems\b/);
+  assert.match(rendered, /\bdecisionUsedWhole\b/);
   assert.equal(summary.metadata?.cinatra?.purpose, "plain-language-test-delivery-ending");
-  assert.deepEqual(summary.inputs, [
-    { title: "lastSendResult", type: "object", default: {} },
-    { title: "action", type: "string", default: "" },
-  ]);
-  assert.equal(countDataEdges("perform_test_send.lastSendResult", "test_summary.lastSendResult"), 1);
-  assert.equal(countDataEdges("parse_action.action", "test_summary.action"), 1);
+  assert.deepEqual(summary.inputs.map((i) => i.title), ["decisionUsedWhole", "items"]);
+  assert.equal(countDataEdges("read_items_used.items", "test_summary.items"), 1);
+  assert.equal(countDataEdges("read_items_used.decisionUsedWhole", "test_summary.decisionUsedWhole"), 1);
+});
+
+test("(19) every refusal ends the run with its check's sentence, before the publish card", () => {
+  for (const check of ["emails", "bodies", "address"]) {
+    const refused = refs[`${check}_refused`];
+    assert.equal(refused.message, "{{ sentence }}");
+    assert.ok(hasEdge(`${check}_branch`, `${check}_refuse`, "default"));
+    assert.ok(hasEdge(`${check}_refuse`, `${check}_refused`));
+    assert.ok(hasEdge(`${check}_refused`, "end"));
+    assert.equal(countDataEdges(`${check}_check.sentence`, `${check}_refused.sentence`), 1);
+    assert.equal(countDataEdges(`${check}_check.sentence`, `${check}_refuse.sentence`), 1);
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -235,16 +236,4 @@ test("(19) every declared default fits its declared type", () => {
     [],
     "the runtime refuses a default its declared type does not allow: " + misfits.join(", "),
   );
-
-  const lastSendResult = refs.test_summary.inputs.find((i) => i.title === "lastSendResult");
-  const fallback = lastSendResult.default;
-  assert.ok(
-    fallback !== null && typeof fallback === "object" && !Array.isArray(fallback) && Object.keys(fallback).length === 0,
-    "the closing statement's last send result does not default to an empty object",
-  );
-  const message = String(refs.test_summary.message ?? "");
-  const guard = message.indexOf("{% if not lastSendResult %}");
-  assert.ok(guard >= 0, "the closing sentence does not test for a run with no send");
-  assert.ok(guard < message.indexOf("lastSendResult.ok"), "the sentence reads .ok before it tests for a run with no send");
-  assert.ok(guard < message.indexOf("lastSendResult.message"), "the sentence reads .message before it tests for a run with no send");
 });

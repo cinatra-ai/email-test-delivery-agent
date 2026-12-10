@@ -65,14 +65,31 @@ test("the manifest claims a gate only when the flow has one", () => {
   if (claimed) assert.equal(real, true);
 });
 
-test("6e — this agent declares nothing: no produces, no artifact edge, no binding", () => {
+test("6e — this agent produces nothing and binds nothing; its one artifact edge is the email body type it reads", () => {
   assert.equal(cinatra.produces, undefined);
-  assert.deepEqual(artifactDependencies, []);
+  assert.deepEqual(
+    artifactDependencies.map((d) => [d.packageName, d.requirement, d.edgeType]),
+    [["@cinatra-ai/email-artifacts", "required", "runtime"]],
+  );
   assert.deepEqual(bindings, []);
 });
 
-test("6d — the campaign is a visible pick, since no flow supplies it", () => {
+test("6d — the sending mailbox is a visible pick; the reviewed emails are handed in by the caller", () => {
   const meta = startMeta().metadata.cinatra;
-  assert.ok(meta.required.includes("campaignId"));
-  assert.ok(!meta.hidden.includes("campaignId"));
+  assert.ok(meta.required.includes("senderEmail"));
+  assert.ok(!meta.hidden.includes("senderEmail"));
+  assert.ok(meta.hidden.includes("reviewedEmails"));
+  assert.ok(!startMeta().inputs.some((i) => i.title === "campaignId"), "the campaign is no longer an input");
+});
+
+test("the manifest declares what the campaign send declares for the same calls", () => {
+  const connector = (cinatra.dependencies ?? []).find((d) => d.packageName === "@cinatra-ai/email-connector");
+  assert.ok(connector, "the email connector is not a dependency");
+  assert.equal(connector.kind, "connector");
+  assert.equal(connector.requirement, "required");
+  assert.deepEqual(
+    (cinatra.consumes ?? []).map((c) => `${c.primitive}:${c.requirement}`).sort(),
+    ["email_send:required", "run_decision_items_used:required"],
+  );
+  assert.equal(cinatra.agentDependencies, undefined, "the agent calls no other agent");
 });
