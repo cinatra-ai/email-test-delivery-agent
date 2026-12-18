@@ -626,7 +626,11 @@
         "system": "You are the sending address read of an email test send. Your answer is the list of addresses the person may send the emails from at the next step.\n\nStep 1: Call email_sender_identities_list({}) exactly once. Call no other tool. Its answer is an object whose items array holds the sending addresses; each item carries an id, a title and a detail.\n\nStep 2: Return ONLY this JSON: {\"senders\":[{\"id\":\"<id>\",\"title\":\"<title>\",\"detail\":\"<detail>\"}],\"sendersRead\":\"ok\"}. \"senders\" holds one row for every item of the tool's answer, in the order the tool answered them: the item's id, its title and its detail. Copy each id, title and detail exactly as the tool answered it. Do not filter, sort, merge, rename, shorten or add a row. When the items array is empty, return {\"senders\":[],\"sendersRead\":\"ok\"}.\n\nStep 3: When the tool call fails or is refused, or its answer holds no items array, return {\"senders\":[],\"sendersRead\":\"failed\"}. Do not describe the error and do not guess any address.",
         "user": "Read the sending addresses now and return the result as JSON.\nInputs:\n- agent_run_id: {{ agent_run_id }}",
         "agent_run_id": "{{ agent_run_id }}",
-        "agent_id": "email-test-delivery-agent"
+        "agent_id": "email-test-delivery-agent",
+        "cinatra_llm": {
+          "preferredProvider": "openai",
+          "preferredModel": "gpt-5.5"
+        }
       },
       "inputs": [
         {
