@@ -46,14 +46,12 @@ const outsideComment = (message) => String(message ?? "").replace(/\{#[\s\S]*?#\
 // (9) the test-delivery gate declared as the pause it is
 // ---------------------------------------------------------------------------
 
-test("(9) the test address step is declared as the one pause it is", () => {
+test("(9) the sender choice and the test address step are declared as the two pauses they are", () => {
   const pauses = nodesOfType("InputMessageNode");
-  assert.equal(pauses.length, 1, "the run does not stop exactly once");
-  const [gate] = pauses;
-  assert.equal(gate.id, "address_gate");
+  assert.deepEqual(pauses.map((gate) => gate.id), ["from_gate", "address_gate"], "the run does not stop exactly twice");
   assert.equal(oas.metadata.cinatra.hitlScreens, undefined, "the flow names a screen of its own");
   assert.equal(oas.metadata.cinatra.reentrantGate, undefined, "the flow declares a re-entrant gate");
-  assert.equal(gate.metadata.cinatra.requiresApproval, true, `the "${gate.id}" pause is not declared as a pause`);
+  for (const gate of pauses) assert.equal(gate.metadata.cinatra.requiresApproval, true, `the "${gate.id}" pause is not declared as a pause`);
 });
 
 test("(9) the manifest claims the gate its flow has", () => {

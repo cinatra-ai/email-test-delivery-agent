@@ -6,11 +6,13 @@ Agent-specific guidance for `@cinatra-ai/email-test-delivery-agent`. The flow is
 
 The test send takes the same road as the campaign send of `@cinatra-ai/email-delivery-agent`:
 
-- `emails_wrap` / `emails_check` / `emails_branch`: check the sending mailbox and the reviewed emails handed in (1 to 50, each with an email body, a revision and a subject, no body twice).
+- `emails_wrap` / `emails_check` / `emails_branch`: check the reviewed emails handed in (1 to 50, each with an email body, a revision and a subject, no body twice).
 - `read_bodies`: the host's batch `artifact_content_read` of each revision as `@cinatra-ai/email:body`; `bodies_check` refuses an entry that was not read whole at the handed-in revision.
-- `address_gate`: the one step the person meets, a plain required text field (`userResponse`, `x-required`).
+- `from_list`: the one read of the sending addresses, a model step that calls the host's read-only `email_sender_identities_list` once and copies its items as rows; `from_rows` keeps the rows whose id is one address.
+- `from_gate`: a root gate that declares a choice of one sending address (`metadata.cinatra.choice`, `rowsFrom: "senders"`, one required), which the application draws. `from_picked` takes the picked address from the offered rows; no address to offer, a failed read or no valid pick ends the run with a plain sentence before the test address is asked.
+- `address_gate`: a plain required text field (`userResponse`, `x-required`) for the test address.
 - `address_check`: refuses a blank answer or one that is not one email address, and builds the card's values: `recipients` (artifact id, test address, subject prefixed with "[Test] ") and `emailBodies` (artifact id and revision), in the order handed in.
-- `send`: the one top-level publishing step (`publishes: true`). The application holds the run in front of it on its publish card (From, Test emails, Emails). The model calls `email_send` with the two ids of each email; the host fills address, subject, sender and text from the released card.
+- `send`: the one top-level publishing step (`publishes: true`). The application holds the run in front of it on its publish card (From, Test emails, Emails); its From is the picked address. The model calls `email_send` with the two ids of each email; the host fills address, subject, sender and text from the released card.
 - `read_items_used`: `run_decision_items_used` for `send`; `test_summary` states the counts.
 - Every refusal goes through `run_refuse` with a plain sentence, before the publish card.
 
