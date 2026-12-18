@@ -74,10 +74,11 @@ test("6e — this agent produces nothing and binds nothing; its one artifact edg
   assert.deepEqual(bindings, []);
 });
 
-test("6d — the sending mailbox is a visible pick; the reviewed emails are handed in by the caller", () => {
+test("6d — the sending mailbox is picked in the flow, not on the start form; the reviewed emails are handed in by the caller", () => {
   const meta = startMeta().metadata.cinatra;
-  assert.ok(meta.required.includes("senderEmail"));
-  assert.ok(!meta.hidden.includes("senderEmail"));
+  // cinatra#3828: the sending mailbox is no start input; the flow's declared choice (from_gate) asks for it.
+  assert.ok(!meta.required.includes("senderEmail"));
+  assert.ok(!startMeta().inputs.some((i) => i.title === "senderEmail"));
   assert.ok(meta.hidden.includes("reviewedEmails"));
   assert.ok(!startMeta().inputs.some((i) => i.title === "campaignId"), "the campaign is no longer an input");
 });
