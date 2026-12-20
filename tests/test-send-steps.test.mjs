@@ -226,6 +226,8 @@ function hostOf(bodies, calls = [], senders = undefined) {
     if (tool === "artifact_content_read") return batchRead(bodies, input);
     if (tool === "email_sender_addresses_list") {
       assert.deepEqual(input, {});
+      // An Error stands for a call the application rejects: the passthrough road answers an error.
+      if (senders instanceof Error) throw senders;
       return senders ?? {};
     }
     throw new Error(`the host stand-in has no ${tool}`);
@@ -528,6 +530,30 @@ test("no address to offer, an answer that is not a list or no valid pick ends th
     const refused = await refusedWith(() => trace(host, "from_picked_wrap", ["address_gate", "send"], offered));
     assert.equal(refused.message, none, answer);
   }
+  // The connector's answer as it comes: an answer without an items list is a failed read, an empty list is no address.
+  const start = { "start.reviewedEmails": [email(1)], "start.agent_run_id": "run-1" };
+  for (const [label, answer, sentence] of [
+    ["no items", {}, "The sending addresses could not be read, so no test email is sent."],
+    ["only a total", { total: 2 }, "The sending addresses could not be read, so no test email is sent."],
+    ["a text", { items: SENDER, total: 1 }, "The sending addresses could not be read, so no test email is sent."],
+    ["null", { items: null, total: 0 }, "The sending addresses could not be read, so no test email is sent."],
+    ["empty", { items: [], total: 0 }, "No connected mailbox has a sending address, so no test email is sent."],
+  ]) {
+    const refused = await refusedWith(() => trace(hostOf(bodiesOf([email(1)]), [], answer), "emails_wrap", ["from_gate", "address_gate", "send"], start));
+    assert.equal(refused.message, sentence, label);
+    assert.equal(refused.visited.includes("from_gate"), false, label);
+  }
+});
+
+test("a call of the read that the application rejects stops the run at the read: no choice, no test address, no card", async () => {
+  const start = { "start.reviewedEmails": [email(1)], "start.agent_run_id": "run-1" };
+  const calls = [];
+  const rejected = new Error("the read was rejected");
+  await assert.rejects(() => trace(hostOf(bodiesOf([email(1)]), calls, rejected), "emails_wrap", ["from_gate", "address_gate", "send"], start), (e) => e === rejected);
+  assert.equal(calls.at(-1).tool, "email_sender_addresses_list");
+  assert.ok(!calls.some((c) => c.tool === "run_refuse"));
+  // The read is a plain step: it declares no tolerated failure, so the runtime does not go on past it.
+  assert.equal(refs.from_list.metadata.cinatra.optional, undefined);
 });
 
 test("the sender step is a root gate that declares a choice of one address, one required", () => {
@@ -555,7 +581,7 @@ test("the sending addresses are read without a model through the email connector
   assert.deepEqual(read.data, { tool: "email_sender_addresses_list", input: {}, agent_run_id: "{{ agent_run_id }}" });
   assert.equal(read.metadata.cinatra.tools, undefined);
   assert.equal(read.metadata.cinatra.riskClass, "read_only");
-  assert.deepEqual(read.outputs.map((o) => o.title), ["items", "total"]);
+  assert.deepEqual(read.outputs.map((o) => [o.title, o.default]), [["items", null]]);
   const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).cinatra;
   assert.ok(manifest.consumes.some((c) => c.primitive === "email_sender_addresses_list" && c.requirement === "required"));
   assert.ok(manifest.dependencies.some((d) => d.packageName === "@cinatra-ai/email-connector" && d.kind === "connector" && d.requirement === "required"));
