@@ -4,15 +4,15 @@
 // email bodies (each an email body artifact at the revision a person approved,
 // with its subject); generic steps check them and read each revision; the
 // person picks the sending mailbox in a declared choice of the addresses the
-// read-only email_sender_identities_list answers (cinatra#3828), and types one
-// test address in a plain field; the
+// email connector's read tool email_sender_addresses_list answers, read without
+// a model (cinatra#3828), and types one test address in a plain field; the
 // publishing step `send` is held by the application's publish card; after the
 // person allows it, the model calls email_send once per email with its two ids,
 // and the host fills the address, the subject and the text from the released
 // card. The arms below RUN the flow's own steps (the runner: the templates, the
 // jq programs through the jq command line tool, the branches, and a stand-in
-// host for the batch artifact_content_read and run_refuse, and the model's answer
-// for the read of the sending addresses) and read the graph.
+// host for the batch artifact_content_read, the read of the sending addresses
+// and run_refuse) and read the graph.
 //
 // Known limits
 //   - The publish card itself, the hold in front of the send and the host's
@@ -21,7 +21,7 @@
 //     packages/agents/src/run-action-decision-consumption.ts,
 //     boundRunActionRowValues) over the values this flow hands the card; it is
 //     a copy of that rule, not the rule.
-//   - The model step is not run: its tool calls are the host's to admit.
+//   - The model step (the send) is not run: its tool calls are the host's to admit.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -154,14 +154,7 @@ async function trace(host, from, stops, given = {}) {
       const branch = Object.hasOwn(node.mapping, inputs.verdict) ? node.mapping[inputs.verdict] : "default";
       id = next(id, branch);
     } else if (node.component_type === "ApiNode" && node.url === BRIDGE) {
-      // The one model step before the card: the read of the sending addresses, answered by the stand-in's senders.
-      assert.equal(id, "from_list", `${id} is a model step before the card`);
-      assert.equal(fill(node.data.agent_run_id, inputs), "run-1");
-      const answer = host.senders ?? {};
-      const outputs = {};
-      for (const o of node.outputs) outputs[o.title] = Object.hasOwn(answer, o.title) ? answer[o.title] : o.default;
-      set(outputs);
-      id = next(id);
+      throw new Error(`${id} is a model step before the card`);
     } else if (node.component_type === "ApiNode") {
       assert.equal(node.url, PASSTHROUGH, `${id} is a passthrough step`);
       const body = fill(node.data, inputs);
@@ -231,16 +224,20 @@ function hostOf(bodies, calls = [], senders = undefined) {
     calls.push({ tool, input });
     if (tool === "run_refuse") throw new RunRefused(input.sentence);
     if (tool === "artifact_content_read") return batchRead(bodies, input);
+    if (tool === "email_sender_addresses_list") {
+      assert.deepEqual(input, {});
+      // An Error stands for a call the application rejects: the passthrough road answers an error.
+      if (senders instanceof Error) throw senders;
+      return senders ?? {};
+    }
     throw new Error(`the host stand-in has no ${tool}`);
   };
-  // What the read of the sending addresses answers (the model's JSON for email_sender_identities_list).
-  host.senders = senders;
   return host;
 }
 
-/** The model's answer for the tool's items (null: the call failed or was refused). */
+/** The email connector's answer to email_sender_addresses_list for the addresses (null: an answer that is not a list). */
 const sendersRead = (items) =>
-  items === null ? { senders: [], sendersRead: "failed" } : { senders: items.map((a) => ({ id: a, title: a, detail: a })), sendersRead: "ok" };
+  items === null ? { items: { id: SENDER }, total: 1 } : { items: items.map((a) => ({ id: a, title: a, detail: a })), total: items.length };
 /** The answer the application sends for the choice: the picked rows. */
 const picked = (...ids) => JSON.stringify({ selected: ids.map((id) => ({ id, title: id })) });
 
@@ -357,7 +354,7 @@ test("no step names a screen binding or an old test-send tool", () => {
   const tools = Object.values(refs)
     .filter((c) => c.component_type === "ApiNode" && c.url === PASSTHROUGH)
     .map((c) => c.data.tool);
-  assert.deepEqual([...new Set(tools)].sort(), ["artifact_content_read", "run_decision_items_used", "run_refuse"]);
+  assert.deepEqual([...new Set(tools)].sort(), ["artifact_content_read", "email_sender_addresses_list", "run_decision_items_used", "run_refuse"]);
 });
 
 test("the test address step is a plain required text field placed by its own node", () => {
@@ -392,11 +389,11 @@ test("nothing can send before the card is released: send is the one top-level pu
   assert.equal(send.url, BRIDGE);
   assert.deepEqual(send.metadata.cinatra.tools, ["email_send"]);
   assert.equal(send.metadata.cinatra.riskClass, "email_send");
-  // The other model step only reads: it declares the host's read-only email_sender_identities_list and nothing else.
+  // The send is the one model step: no other step can call a tool through a model.
   const bridgeSteps = Object.values(refs).filter((c) => c.url === BRIDGE).map((c) => c.id);
-  assert.deepEqual(bridgeSteps, ["from_list", "send"], "another model step could call a tool");
+  assert.deepEqual(bridgeSteps, ["send"], "another model step could call a tool");
   const declaringTools = Object.values(refs).filter((c) => c.metadata?.cinatra?.tools !== undefined).map((c) => [c.id, c.metadata.cinatra.tools, c.metadata.cinatra.riskClass]);
-  assert.deepEqual(declaringTools, [["from_list", ["email_sender_identities_list"], "read_only"], ["send", ["email_send"], "email_send"]]);
+  assert.deepEqual(declaringTools, [["send", ["email_send"], "email_send"]]);
   const into = oas.control_flow_connections.filter((e) => refOf(e.to_node) === "send");
   assert.deepEqual(into.map((e) => `${refOf(e.from_node)}:${e.from_branch}`), ["address_branch:ok"]);
   // Every input of the send comes by a data edge, so the stop the application puts in front of it surfaces each one.
@@ -514,12 +511,12 @@ test("the sending mailbox is the address picked among those the read found, neve
   assert.equal(after.produced.get("from_picked.senderEmail"), SENDER);
 });
 
-test("no address to offer, a failed read or no valid pick ends the run with a plain sentence before the test address is asked", async () => {
+test("no address to offer, an answer that is not a list or no valid pick ends the run with a plain sentence before the test address is asked", async () => {
   const none = "No sending address was picked, so no test email is sent.";
   for (const [label, senders, pick, sentence] of [
     ["no address", [], SENDER, "No connected mailbox has a sending address, so no test email is sent."],
     ["no valid address", ["not an address", "no-at-sign"], SENDER, "No connected mailbox has a sending address, so no test email is sent."],
-    ["failed read", null, SENDER, "The sending addresses could not be read, so no test email is sent."],
+    ["not a list", null, SENDER, "The sending addresses could not be read, so no test email is sent."],
     ["a pick not offered", [SENDER], "evil@attacker.test", none],
   ]) {
     const refused = await refusedWith(() => runTo({ emails: [email(1)], senders, pick }));
@@ -533,6 +530,30 @@ test("no address to offer, a failed read or no valid pick ends the run with a pl
     const refused = await refusedWith(() => trace(host, "from_picked_wrap", ["address_gate", "send"], offered));
     assert.equal(refused.message, none, answer);
   }
+  // The connector's answer as it comes: an answer without an items list is a failed read, an empty list is no address.
+  const start = { "start.reviewedEmails": [email(1)], "start.agent_run_id": "run-1" };
+  for (const [label, answer, sentence] of [
+    ["no items", {}, "The sending addresses could not be read, so no test email is sent."],
+    ["only a total", { total: 2 }, "The sending addresses could not be read, so no test email is sent."],
+    ["a text", { items: SENDER, total: 1 }, "The sending addresses could not be read, so no test email is sent."],
+    ["null", { items: null, total: 0 }, "The sending addresses could not be read, so no test email is sent."],
+    ["empty", { items: [], total: 0 }, "No connected mailbox has a sending address, so no test email is sent."],
+  ]) {
+    const refused = await refusedWith(() => trace(hostOf(bodiesOf([email(1)]), [], answer), "emails_wrap", ["from_gate", "address_gate", "send"], start));
+    assert.equal(refused.message, sentence, label);
+    assert.equal(refused.visited.includes("from_gate"), false, label);
+  }
+});
+
+test("a call of the read that the application rejects stops the run at the read: no choice, no test address, no card", async () => {
+  const start = { "start.reviewedEmails": [email(1)], "start.agent_run_id": "run-1" };
+  const calls = [];
+  const rejected = new Error("the read was rejected");
+  await assert.rejects(() => trace(hostOf(bodiesOf([email(1)]), calls, rejected), "emails_wrap", ["from_gate", "address_gate", "send"], start), (e) => e === rejected);
+  assert.equal(calls.at(-1).tool, "email_sender_addresses_list");
+  assert.ok(!calls.some((c) => c.tool === "run_refuse"));
+  // The read is a plain step: it declares no tolerated failure, so the runtime does not go on past it.
+  assert.equal(refs.from_list.metadata.cinatra.optional, undefined);
 });
 
 test("the sender step is a root gate that declares a choice of one address, one required", () => {
@@ -552,8 +573,20 @@ test("the sender step is a root gate that declares a choice of one address, one 
   assert.deepEqual(oas.control_flow_connections.filter((e) => refOf(e.to_node) === "from_gate").map((e) => refOf(e.from_node)), ["from_rows_branch"]);
   const fed = oas.data_flow_connections.filter((e) => refOf(e.destination_node) === "send" && e.destination_input === "senderEmail");
   assert.deepEqual(fed.map((e) => `${refOf(e.source_node)}.${e.source_output}`), ["from_picked.senderEmail"]);
-  assert.equal(refs.from_list.data.agent_id, "email-test-delivery-agent");
-  assert.match(refs.from_list.data.system, /Call email_sender_identities_list\(\{\}\) exactly once\. Call no other tool\./);
+});
+
+test("the sending addresses are read without a model through the email connector's read tool, which the manifest declares", () => {
+  const read = refs.from_list;
+  assert.equal(read.url, PASSTHROUGH);
+  assert.deepEqual(read.data, { tool: "email_sender_addresses_list", input: {}, agent_run_id: "{{ agent_run_id }}" });
+  assert.equal(read.metadata.cinatra.tools, undefined);
+  assert.equal(read.metadata.cinatra.riskClass, "read_only");
+  assert.deepEqual(read.outputs.map((o) => [o.title, o.default]), [["items", null]]);
+  const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).cinatra;
+  assert.ok(manifest.consumes.some((c) => c.primitive === "email_sender_addresses_list" && c.requirement === "required"));
+  assert.ok(manifest.dependencies.some((d) => d.packageName === "@cinatra-ai/email-connector" && d.kind === "connector" && d.requirement === "required"));
+  // The application's former host read of the same addresses is named nowhere in the flow.
+  assert.ok(!oasText.includes("email_sender_identities_list"));
 });
 
 test("a failed read of a revision ends the run with a plain sentence before the test address is asked", async () => {

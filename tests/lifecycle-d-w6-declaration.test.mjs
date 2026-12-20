@@ -90,7 +90,7 @@ test("the manifest declares what the campaign send declares for the same calls",
   assert.equal(connector.requirement, "required");
   assert.deepEqual(
     (cinatra.consumes ?? []).map((c) => `${c.primitive}:${c.requirement}`).sort(),
-    ["email_send:required", "run_decision_items_used:required"],
+    ["email_send:required", "email_sender_addresses_list:required", "run_decision_items_used:required"],
   );
   assert.equal(cinatra.agentDependencies, undefined, "the agent calls no other agent");
 });
