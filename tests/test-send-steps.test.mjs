@@ -166,8 +166,14 @@ async function trace(host, from, stops, given = {}) {
           assert.equal(next(id), `${id}d`, `${id} is followed by its closing message`);
           assert.equal(next(`${id}d`), "end");
           e.visited = visited;
+          throw e;
         }
-        throw e;
+        // A step its agent declared optional (metadata.cinatra.optional, cinatra-ai/cinatra#6415): the application
+        // wraps it at load time, a call that could not run is caught there, and the run goes on with the declared
+        // defaults. Any other step ends the run with the error.
+        const declared = node.metadata?.cinatra?.optional;
+        if (!declared?.tolerates?.includes("could_not_run")) throw e;
+        answer = { ...declared.defaults };
       }
       const outputs = {};
       for (const o of node.outputs) {
@@ -226,7 +232,7 @@ function hostOf(bodies, calls = [], senders = undefined) {
     if (tool === "artifact_content_read") return batchRead(bodies, input);
     if (tool === "email_sender_addresses_list") {
       assert.deepEqual(input, {});
-      // An Error stands for a call the application rejects: the passthrough road answers an error.
+      // An Error stands for a call that could not run: the passthrough road did not answer, or answered an error.
       if (senders instanceof Error) throw senders;
       return senders ?? {};
     }
@@ -545,15 +551,29 @@ test("no address to offer, an answer that is not a list or no valid pick ends th
   }
 });
 
-test("a call of the read that the application rejects stops the run at the read: no choice, no test address, no card", async () => {
+test("a call of the read that could not run is tolerated: the run goes on with no items list and ends with the failed-read sentence, before the choice, the test address and the card", async () => {
   const start = { "start.reviewedEmails": [email(1)], "start.agent_run_id": "run-1" };
   const calls = [];
-  const rejected = new Error("the read was rejected");
-  await assert.rejects(() => trace(hostOf(bodiesOf([email(1)]), calls, rejected), "emails_wrap", ["from_gate", "address_gate", "send"], start), (e) => e === rejected);
-  assert.equal(calls.at(-1).tool, "email_sender_addresses_list");
-  assert.ok(!calls.some((c) => c.tool === "run_refuse"));
-  // The read is a plain step: it declares no tolerated failure, so the runtime does not go on past it.
-  assert.equal(refs.from_list.metadata.cinatra.optional, undefined);
+  const couldNotRun = new Error("the read could not run");
+  const refused = await refusedWith(() => trace(hostOf(bodiesOf([email(1)]), calls, couldNotRun), "emails_wrap", ["from_gate", "address_gate", "send"], start));
+  assert.equal(refused.message, "The sending addresses could not be read, so no test email is sent.");
+  assert.ok(refused.visited.includes("from_list"));
+  for (const step of ["from_gate", "address_gate", "send"]) assert.equal(refused.visited.includes(step), false, step);
+  assert.equal(calls.filter((c) => c.tool === "email_sender_addresses_list").length, 1);
+  assert.equal(calls.at(-1).tool, "run_refuse");
+  // What the read declares (metadata.cinatra.optional, the agent's own statement for its own step): the one kind
+  // of failure it tolerates and the default the next step receives, which that step reads as a failed read.
+  const declared = refs.from_list.metadata.cinatra.optional;
+  assert.deepEqual(declared.tolerates, ["could_not_run"]);
+  assert.deepEqual(declared.defaults, { items: null });
+  assert.equal(typeof declared.reason, "string");
+  assert.ok(declared.reason.length >= 1 && declared.reason.length <= 200);
+  assert.deepEqual(Object.keys(declared).sort(), ["defaults", "reason", "tolerates"]);
+  assert.equal(refs.from_list.metadata.cinatra.riskClass, "read_only");
+  assert.notEqual(refs.from_list.metadata.cinatra.publishes, true);
+  assert.deepEqual(oas.control_flow_connections.filter((e) => refOf(e.from_node) === "from_list").map((e) => [e.from_branch ?? null, refOf(e.to_node)]), [[null, "from_rows_wrap"]]);
+  // It is the only step that may fail without stopping the run.
+  assert.deepEqual(Object.entries(refs).filter(([, step]) => step.metadata?.cinatra?.optional !== undefined).map(([id]) => id), ["from_list"]);
 });
 
 test("the sender step is a root gate that declares a choice of one address, one required", () => {
