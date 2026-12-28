@@ -524,7 +524,7 @@ const withFile = (text) =>
     attachments: [{ artifactId: "file-1", representationRevisionId: "file-rev-1", digest: "sha256:0", mime: "text/plain", originKind: "upload" }],
   });
 
-// red-first-pin: a pick sent with an attached file ended the run as no pick (cinatra-ai/cinatra#7570)
+// Without the change, a pick sent with an attached file ended the run as no pick (cinatra-ai/cinatra#7570).
 test("a sending mailbox picked with an attached file is the same pick, and only an offered one is taken", async () => {
   const start = { "start.reviewedEmails": [email(1)], "start.agent_run_id": "run-1" };
   const answered = async (answer) => {
@@ -533,6 +533,7 @@ test("a sending mailbox picked with an attached file is the same pick, and only 
     return trace(host, "from_picked_wrap", ["address_gate", "send"], { ...offered, "from_gate.senderAnswer": answer });
   };
   const after = await answered(withFile(picked(SENDER)));
+  assert.equal(after.stop, "address_gate", "the run does not ask for the test address");
   assert.equal(after.produced.get("from_picked.senderEmail"), SENDER);
   const refused = await refusedWith(() => answered(withFile(picked("evil@attacker.test"))));
   assert.equal(refused.message, "No sending address was picked, so no test email is sent.");
