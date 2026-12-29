@@ -657,6 +657,33 @@ test("a failed read of a revision ends the run with a plain sentence before the 
   }
 });
 
+/** The text the application sends for an answer the person attached a file to. */
+const withFile = (text) => JSON.stringify({
+  text,
+  attachments: [{ artifactId: "file-1", representationRevisionId: "file-rev-1", digest: "sha256:0", mime: "text/plain", originKind: "upload" }],
+});
+
+test("a test address sent with an attached file is the address, and its refusals stay the same", async () => {
+  const emails = [email(1), email(2)];
+  const plain = await runTo({ emails, address: "tester@example.org" });
+  const attached = await runTo({ emails, address: withFile("  tester@example.org  ") });
+  assert.equal(attached.second.stop, "send");
+  for (const name of ["address_check.recipients", "address_check.emailBodies"]) {
+    assert.deepEqual(Object.fromEntries(attached.second.produced)[name], Object.fromEntries(plain.second.produced)[name]);
+  }
+  for (const [address, sentence] of [
+    [withFile("[Approved by operator]"), "No test address was given, so no test email is sent."],
+    [withFile("tester"), "The test address is not one email address, so no test email is sent."],
+    // An object that is not exactly that form is no address.
+    [JSON.stringify({ text: "tester@example.org" }), "The test address is not one email address, so no test email is sent."],
+    [JSON.stringify({ ...JSON.parse(withFile("tester@example.org")), more: 1 }), "The test address is not one email address, so no test email is sent."],
+  ]) {
+    const refused = await refusedWith(() => runTo({ emails, address }));
+    assert.equal(refused.message, sentence, address);
+    assert.equal(refused.visited.includes("send"), false);
+  }
+});
+
 test("a blank address, no answer or an answer that is not one address ends the run with a plain sentence before the card", async () => {
   const emails = [email(1)];
   const blank = "No test address was given, so no test email is sent.";
