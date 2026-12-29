@@ -657,12 +657,6 @@ test("a failed read of a revision ends the run with a plain sentence before the 
   }
 });
 
-/** The text the application sends for an answer the person attached a file to. */
-const withFile = (text) => JSON.stringify({
-  text,
-  attachments: [{ artifactId: "file-1", representationRevisionId: "file-rev-1", digest: "sha256:0", mime: "text/plain", originKind: "upload" }],
-});
-
 test("a test address sent with an attached file is the address, and its refusals stay the same", async () => {
   const emails = [email(1), email(2)];
   const plain = await runTo({ emails, address: "tester@example.org" });
