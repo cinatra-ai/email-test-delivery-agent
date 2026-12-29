@@ -517,6 +517,29 @@ test("the sending mailbox is the address picked among those the read found, neve
   assert.equal(after.produced.get("from_picked.senderEmail"), SENDER);
 });
 
+/** The stored answer the host resumes a step with when files were attached to it (cinatra-ai/cinatra#7570). */
+const withFile = (text) =>
+  JSON.stringify({
+    text,
+    attachments: [{ artifactId: "file-1", representationRevisionId: "file-rev-1", digest: "sha256:0", mime: "text/plain", originKind: "upload" }],
+  });
+
+// Without the change, a pick sent with an attached file ended the run as no pick (cinatra-ai/cinatra#7570).
+test("a sending mailbox picked with an attached file is the same pick, and only an offered one is taken", async () => {
+  const start = { "start.reviewedEmails": [email(1)], "start.agent_run_id": "run-1" };
+  const answered = async (answer) => {
+    const host = hostOf(bodiesOf([email(1)]), [], sendersRead([OTHER, SENDER]));
+    const offered = Object.fromEntries((await trace(host, "emails_wrap", ["from_gate"], start)).produced);
+    return trace(host, "from_picked_wrap", ["address_gate", "send"], { ...offered, "from_gate.senderAnswer": answer });
+  };
+  const after = await answered(withFile(picked(SENDER)));
+  assert.equal(after.stop, "address_gate", "the run does not ask for the test address");
+  assert.equal(after.produced.get("from_picked.senderEmail"), SENDER);
+  const refused = await refusedWith(() => answered(withFile(picked("evil@attacker.test"))));
+  assert.equal(refused.message, "No sending address was picked, so no test email is sent.");
+  assert.equal(refused.visited.includes("address_gate"), false);
+});
+
 test("no address to offer, an answer that is not a list or no valid pick ends the run with a plain sentence before the test address is asked", async () => {
   const none = "No sending address was picked, so no test email is sent.";
   for (const [label, senders, pick, sentence] of [
@@ -632,12 +655,6 @@ test("a failed read of a revision ends the run with a plain sentence before the 
       }));
     assert.equal(refused.message, "Reviewed email 1 of this run could not be read, so no test email is sent.");
   }
-});
-
-/** The text the application sends for an answer the person attached a file to. */
-const withFile = (text) => JSON.stringify({
-  text,
-  attachments: [{ artifactId: "file-1", representationRevisionId: "file-rev-1", digest: "sha256:0", mime: "text/plain", originKind: "upload" }],
 });
 
 test("a test address sent with an attached file is the address, and its refusals stay the same", async () => {
