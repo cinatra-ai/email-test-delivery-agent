@@ -44,6 +44,15 @@
           ]
         }
       }
+    },
+    {
+      "title": "campaignId",
+      "type": "string",
+      "default": "",
+      "description": "The campaign the emails belong to, when there is one. The record of each sent test email keeps it. Without one the test emails are sent the same and their records name none.",
+      "json_schema": {
+        "format": "uuid"
+      }
     }
   ],
   "outputs": [
@@ -174,6 +183,7 @@
     { "component_type": "DataFlowEdge", "name": "from_picked_senderEmail_to_send", "source_node": { "$component_ref": "from_picked" }, "source_output": "senderEmail", "destination_node": { "$component_ref": "send" }, "destination_input": "senderEmail" },
     { "component_type": "DataFlowEdge", "name": "address_check_recipients_to_send", "source_node": { "$component_ref": "address_check" }, "source_output": "recipients", "destination_node": { "$component_ref": "send" }, "destination_input": "recipients" },
     { "component_type": "DataFlowEdge", "name": "address_check_emailBodies_to_send", "source_node": { "$component_ref": "address_check" }, "source_output": "emailBodies", "destination_node": { "$component_ref": "send" }, "destination_input": "emailBodies" },
+    { "component_type": "DataFlowEdge", "name": "start_campaignId_to_send_belongsTo", "source_node": { "$component_ref": "start" }, "source_output": "campaignId", "destination_node": { "$component_ref": "send" }, "destination_input": "belongsTo" },
     { "component_type": "DataFlowEdge", "name": "start_agent_run_id_to_read_items_used", "source_node": { "$component_ref": "start" }, "source_output": "agent_run_id", "destination_node": { "$component_ref": "read_items_used" }, "destination_input": "agent_run_id" },
     { "component_type": "DataFlowEdge", "name": "read_items_used_items_to_test_summary", "source_node": { "$component_ref": "read_items_used" }, "source_output": "items", "destination_node": { "$component_ref": "test_summary" }, "destination_input": "items" },
     { "component_type": "DataFlowEdge", "name": "read_items_used_decisionUsedWhole_to_test_summary", "source_node": { "$component_ref": "read_items_used" }, "source_output": "decisionUsedWhole", "destination_node": { "$component_ref": "test_summary" }, "destination_input": "decisionUsedWhole" },
@@ -190,7 +200,8 @@
           "required": [],
           "hidden": [
             "agent_run_id",
-            "reviewedEmails"
+            "reviewedEmails",
+            "campaignId"
           ]
         }
       },
@@ -227,6 +238,15 @@
                 "subject"
               ]
             }
+          }
+        },
+        {
+          "title": "campaignId",
+          "type": "string",
+          "default": "",
+          "description": "The campaign the emails belong to, when there is one. The record of each sent test email keeps it. Without one the test emails are sent the same and their records name none.",
+          "json_schema": {
+            "format": "uuid"
           }
         }
       ]
@@ -1198,7 +1218,7 @@
       "data": {
         "agent_id": "email-test-delivery-agent",
         "system": "You send the test emails a person approved, one tool call for each. Return a single JSON object {\"answer\": \"<one short neutral line>\"}, nothing else.\n\nThe application asked the person before this step runs: it held the run in front of you on its own publish card, and you run only after the person chose to send there. Ask nothing of your own and never wait for a person.\n\n## What you are given\n\nThe user message lists the approved emails, one per line, each as a JSON object with exactly two members: `artifactId` and `representationRevisionId`. That list is all you are given.\n\n## Tool discipline\n\nYou may call exactly one tool: `email_send`. Call nothing else.\n\n## What you do\n\n1. For EACH line of the list, in the order given, call `email_send` exactly once with only the two members of that line, copied exactly: `{ \"artifactId\": <artifactId>, \"representationRevisionId\": <representationRevisionId> }`.\n2. Never pass a recipient, a subject, a body or any other argument. The application fills the recipient, the subject and the text from what the person approved, and it refuses a call that carries any of them.\n3. Never call `email_send` twice for one line, and never for an id that is not on the list.\n4. When a call is refused or fails, do not retry it: go on with the next line.\n5. When every line was tried once, return {\"answer\": \"Each approved test email was tried once.\"}. Report no count and no result of your own: the step after you reads from the application which emails were handed to the mail connector.",
-        "user": "{# pyagentspec-input-hint: {{ senderEmail }} {{ recipients }} {{ emailBodies }} #}{% if senderEmail is defined and recipients is defined %}{% endif %}Send each approved test email once.\n\nApproved emails:\n{% for b in emailBodies %}{% if b is mapping %}{\"artifactId\": {{ b['artifactId'] | tojson }}, \"representationRevisionId\": {{ b['representationRevisionId'] | tojson }}}\n{% endif %}{% endfor %}",
+        "user": "{# pyagentspec-input-hint: {{ senderEmail }} {{ recipients }} {{ emailBodies }} {{ belongsTo }} #}{% if senderEmail is defined and recipients is defined and belongsTo is defined %}{% endif %}Send each approved test email once.\n\nApproved emails:\n{% for b in emailBodies %}{% if b is mapping %}{\"artifactId\": {{ b['artifactId'] | tojson }}, \"representationRevisionId\": {{ b['representationRevisionId'] | tojson }}}\n{% endif %}{% endfor %}",
         "cinatra_llm": {
           "preferredProvider": "openai",
           "preferredModel": "gpt-5.5"
@@ -1259,6 +1279,11 @@
               ]
             }
           }
+        },
+        {
+          "title": "belongsTo",
+          "type": "string",
+          "description": "The campaign the test emails belong to, as the run was given it in campaignId; blank when it has none. It is no row of the publish card and the model is not given it: the application stores it with the publish decision and hands it to each email_send call as belongsTo, and the email connector keeps it on the record of the sent email. A blank one is left out, and the email is sent without it"
         }
       ],
       "outputs": [
@@ -1303,7 +1328,7 @@
             "email_send"
           ],
           "packageName": "@cinatra-ai/email-test-delivery-agent",
-          "description": "The flow's one publishing step: a model step on the model bridge (/api/llm-bridge) that calls the email connector's email_send once for each reviewed email. Sending an email is an external write, so the application stops the run in front of this step and shows its publish card with the three rows declared here (From, Test emails, Emails); the run reaches the step only after the person chose to send, and a decline ends the run before this step, so nothing is sent. The step's inputs all come by data edges from emails_check (the sender) and address_check (the test emails and the emails), and the application copies every input into the publish decision. The model is given only the artifact id and the revision id of each email, and it passes only those two to email_send. The host fills each call's address and subject from the Test emails line that carries the call's artifact id, its sender from the From row and its text from that revision, all from the released decision; it refuses a call that carries a recipient, a subject or a body, a call for an item the card did not show, and a second call for one item. The step declares its one tool in metadata.cinatra.tools: the model is offered email_send and no other tool."
+          "description": "The flow's one publishing step: a model step on the model bridge (/api/llm-bridge) that calls the email connector's email_send once for each reviewed email. Sending an email is an external write, so the application stops the run in front of this step and shows its publish card with the three rows declared here (From, Test emails, Emails); the run reaches the step only after the person chose to send, and a decline ends the run before this step, so nothing is sent. The step's inputs all come by data edges from from_picked (the sender), address_check (the test emails and the emails) and the start node (what the emails belong to), and the application copies every input into the publish decision. The model is given only the artifact id and the revision id of each email, and it passes only those two to email_send. The host fills each call's address and subject from the Test emails line that carries the call's artifact id, its sender from the From row and its text from that revision, all from the released decision; it refuses a call that carries a recipient, a subject or a body, a call for an item the card did not show, and a second call for one item. The step declares its one tool in metadata.cinatra.tools: the model is offered email_send and no other tool."
         }
       }
     },

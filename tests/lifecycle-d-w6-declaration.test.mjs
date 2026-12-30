@@ -80,7 +80,8 @@ test("6d — the sending mailbox is picked in the flow, not on the start form; t
   assert.ok(!meta.required.includes("senderEmail"));
   assert.ok(!startMeta().inputs.some((i) => i.title === "senderEmail"));
   assert.ok(meta.hidden.includes("reviewedEmails"));
-  assert.ok(!startMeta().inputs.some((i) => i.title === "campaignId"), "the campaign is no longer an input");
+  // cinatra-ai/cinatra#6809: a campaign is handed in by the caller too, and nobody is asked for it.
+  assert.ok(meta.hidden.includes("campaignId") && !meta.required.includes("campaignId"));
 });
 
 test("the manifest declares what the campaign send declares for the same calls", () => {
