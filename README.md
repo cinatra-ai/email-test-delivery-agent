@@ -4,7 +4,7 @@ Send a test of reviewed outreach emails to one address before the real launch. T
 
 Install from the Cinatra marketplace. The agent depends on `@cinatra-ai/email-connector` for the send and `@cinatra-ai/email-artifacts` for the email body type it reads.
 
-Input: `reviewedEmails`, at most 50 items of `{ artifactId, representationRevisionId, subject }`: an email body, the revision a person approved, and the email's subject. Outputs: `sendItems` and `decisionUsedWhole`, which say which test emails were handed to the mail connector.
+Input: `reviewedEmails`, at most 50 items of `{ artifactId, representationRevisionId, subject }`: an email body, the revision a person approved, and the email's subject. Optional: `campaignId`, the campaign the emails belong to; the record of each sent test email keeps it. Outputs: `sendItems` and `decisionUsedWhole`, which say which test emails were handed to the mail connector.
 
 Every handed-in email is sent; there is no pick of single drafts, so hand in only the emails to test. One run makes one test send; a second test is a new run. An email handed to the mail connector is not confirmed as delivered.
 

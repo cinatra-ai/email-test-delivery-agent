@@ -264,10 +264,10 @@ const OTHER = "team@example.com";
  * Runs from the start to the choice of the sender, picks `pick` among the addresses the read answers (`senders`),
  * goes on to the test address step, then on with `address` to the send.
  */
-async function runTo({ emails, senders = [OTHER, SENDER], pick = SENDER, bodies = bodiesOf(emails), address }) {
+async function runTo({ emails, senders = [OTHER, SENDER], pick = SENDER, bodies = bodiesOf(emails), address, campaignId = "" }) {
   const calls = [];
   const host = hostOf(bodies, calls, sendersRead(senders));
-  const start = { "start.reviewedEmails": emails, "start.agent_run_id": "run-1" };
+  const start = { "start.reviewedEmails": emails, "start.agent_run_id": "run-1", "start.campaignId": campaignId };
   const chosen = await trace(host, "emails_wrap", ["from_gate", "address_gate", "send"], start);
   assert.equal(chosen.stop, "from_gate", "the run does not ask for the sending mailbox");
   const offered = Object.fromEntries(chosen.produced);
@@ -339,21 +339,41 @@ test("the flow is a well-formed flat graph of the kinds this suite runs", () => 
   }
 });
 
-test("the input contract: the reviewed emails, and nothing of a campaign; the sending mailbox is picked in the flow", () => {
-  assert.deepEqual(refs.start.inputs.map((i) => i.title), ["agent_run_id", "reviewedEmails"]);
-  assert.deepEqual(oas.inputs.map((i) => i.title), ["agent_run_id", "reviewedEmails"]);
+test("the input contract: the reviewed emails and, when there is one, their campaign; the sending mailbox is picked in the flow", () => {
+  assert.deepEqual(refs.start.inputs.map((i) => i.title), ["agent_run_id", "reviewedEmails", "campaignId"]);
+  assert.deepEqual(oas.inputs.map((i) => i.title), ["agent_run_id", "reviewedEmails", "campaignId"]);
   assert.deepEqual(refs.start.metadata.cinatra.required, []);
   const reviewed = refs.start.inputs.find((i) => i.title === "reviewedEmails");
   assert.deepEqual(reviewed.default, []);
   assert.deepEqual(reviewed.json_schema.items.required, ["artifactId", "representationRevisionId", "subject"]);
   assert.equal(reviewed.json_schema.maxItems, 50);
+  const campaign = refs.start.inputs.find((i) => i.title === "campaignId");
+  assert.deepEqual([campaign.type, campaign.default], ["string", ""]);
+  assert.deepEqual(oas.inputs.find((i) => i.title === "campaignId"), campaign);
+  assert.ok(refs.start.metadata.cinatra.hidden.includes("campaignId"), "the run asks a person for the campaign");
+});
+
+// The host reads the step input belongsTo from the released decision and hands it to each email_send call; a blank one it
+// leaves out. So the send needs the run's own campaign, as it was handed in, and a run without one still sends.
+test("the send names the run's campaign, a run without one reaches it with a blank, and neither the card nor the model shows it (cinatra-ai/cinatra#6809)", async () => {
+  const at = async (campaignId) => (await runTo({ emails: [email(1), email(2)], address: "tester@example.org", campaignId })).second;
+  const named = await at(" 7b0c-campaign ");
+  const none = await at("");
+  assert.deepEqual([named.stop, none.stop], ["send", "send"]);
+  const { belongsTo: given, ...withOne } = named.inputs;
+  const { belongsTo: blank, ...without } = none.inputs;
+  assert.deepEqual([given, blank], [" 7b0c-campaign ", ""]);
+  assert.deepEqual(without, withOne);
+  assert.ok(refs.send.metadata.cinatra.publishRows.every((row) => row.input !== "belongsTo"));
+  const read = refs.send.data.user.replace(/\{#[\s\S]*?#\}/g, "").replace(/\{%[\s\S]*?%\}/g, "");
+  assert.equal(/belongsTo|campaign/i.test(read + refs.send.data.system), false, "the model is given the campaign");
 });
 
 test("no step names a screen binding or an old test-send tool", () => {
   for (const word of [
     "renderer", "x-renderer", "inputRenderers", "hitlScreens", "reentrantGate", "maxGateVisits",
     "@cinatra-ai/email-test-delivery-agent:", "email_test_delivery_run_send", "email_test_delivery_parse_action",
-    "campaign_test_send_plan", "test-delivery-input", "campaignId", "draftIds",
+    "campaign_test_send_plan", "test-delivery-input", "draftIds",
   ]) {
     assert.equal(oasText.includes(word), false, `the flow names ${word}`);
   }
