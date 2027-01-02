@@ -1,0 +1,57 @@
+{
+  "start": {
+    "reviewedEmails": [
+      {"artifactId": "example-email-1", "representationRevisionId": "example-revision-1", "subject": "Summer opening hours"},
+      {"artifactId": "example-email-2", "representationRevisionId": "example-revision-2", "subject": "Autumn opening hours"}
+    ]
+  },
+  "answers": [
+    "{\"selected\": [{\"id\": \"sender@example.com\", \"title\": \"Example Sender\"}]}",
+    "test-inbox@example.com",
+    "Allow."
+  ],
+  "steps": {
+    "read_bodies": {
+      "tool": "artifact_content_read",
+      "answer": {
+        "contents": [
+          {"artifactId": "example-email-1", "representationRevisionId": "example-revision-1", "text": "We open at nine."},
+          {"artifactId": "example-email-2", "representationRevisionId": "example-revision-2", "text": "We open at ten."}
+        ]
+      }
+    },
+    "from_list": {
+      "tool": "email_sender_addresses_list",
+      "answer": {"items": [{"id": "sender@example.com", "title": "Example Sender", "detail": "made-up mailbox"}]}
+    },
+    "send": {
+      "answer": {"answer": "Each approved test email was tried once."},
+      "calls": [
+        {
+          "tool": "email_send",
+          "input": {"artifactId": "{{ emailBodies.0.artifactId }}", "representationRevisionId": "{{ emailBodies.0.representationRevisionId }}"}
+        },
+        {
+          "tool": "email_send",
+          "input": {"artifactId": "{{ emailBodies.1.artifactId }}", "representationRevisionId": "{{ emailBodies.1.representationRevisionId }}"}
+        }
+      ]
+    },
+    "read_items_used": {
+      "tool": "run_decision_items_used",
+      "answer": {"decisionUsedWhole": true, "items": [{"used": true}, {"used": true}]}
+    }
+  },
+  "outsideCalls": [
+    {
+      "step": "send",
+      "tool": "email_send",
+      "input": {"artifactId": "example-email-1", "representationRevisionId": "example-revision-1"}
+    },
+    {
+      "step": "send",
+      "tool": "email_send",
+      "input": {"artifactId": "example-email-2", "representationRevisionId": "example-revision-2"}
+    }
+  ]
+}
